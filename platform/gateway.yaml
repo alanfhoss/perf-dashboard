@@ -11,8 +11,8 @@ metadata:
   name: edge
   namespace: istio-ingress
   annotations:
-    # No cloud load balancer in the VM cluster; expose the gateway on a NodePort instead.
-    networking.istio.io/service-type: NodePort
+    # MetalLB (lab-pool) gives the gateway its own address, separate from Traefik's 192.168.1.200.
+    metallb.io/loadBalancerIPs: 192.168.1.201
 spec:
   gatewayClassName: istio
   listeners:
