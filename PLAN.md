@@ -11,7 +11,7 @@ Looks don't matter yet: the goal is to integrate the metrics in one place. Decis
 - **Service rates:** Istio service mesh, with the Istio ingress gateway driven by Gateway API
 - **Backend:** Spring Boot 3, Java
 - **Frontend:** React + Vite
-- **Cluster:** 3-node kubeadm cluster on CRI-O (images built with podman, no Docker): two Vagrant VMs on the Windows laptop (one is the control plane) plus a bare-metal node on the Fedora machine. The control-plane node hosts an image registry. It's **plain HTTP**, and all nodes already pull from it.
+- **Cluster:** 3-node kubeadm cluster on CRI-O (images built with podman, no Docker): two Vagrant VMs on the Windows laptop (one is the control plane) plus a bare-metal node on the Fedora machine. The control-plane node hosts an image registry at `192.168.1.110:5000`. It serves **HTTPS** with a lab CA (checked 2026-12-17; the earlier "plain HTTP" assumption was wrong), and all nodes already pull from it.
 - **Deployment:** dashboard runs in-cluster, deployed with kustomize
 - **Location:** new folder `kubernetes-sample-apps/perf-dashboard/`
 
@@ -31,6 +31,12 @@ Before starting:
 - Install whatever is missing on the VM: JDK 21+, Maven 3.9, Node 20+, podman, kubectl, helm, istioctl.
 - Get the code onto the VM. Commit `perf-dashboard/` and clone it there; that's preferred over a Vagrant synced folder, which is slow and awkward with `node_modules` and file watching.
 
+## Ingress (decided 2026-12-17): Traefik and Istio side by side
+- Traefik keeps serving the existing routes on `192.168.1.200` (`dashboard.controlplane`, `frontend.controlplane`). Nothing in it changes.
+- Istio gets its own GatewayClass (`istio`) and Gateway `edge` in `istio-ingress`, on MetalLB address `192.168.1.201` (pool `lab-pool`, `192.168.1.200-220`).
+- Only the load generator and the perf-dashboard go through the Istio gateway, so their traffic shows in the gateway metrics.
+- Moving other routes to Istio is a later decision, one route at a time.
+
 ## Layout
 ```
 perf-dashboard/
@@ -39,7 +45,7 @@ perf-dashboard/
   platform/          cluster prerequisites (one-time)
     prometheus-values.yaml   kube-prometheus-stack Helm values (kubeadm control-plane monitors disabled)
     istio-monitors.yaml      PodMonitor (envoy sidecars) + ServiceMonitor (istiod)
-    gateway.yaml             Gateway API Gateway (istio class, NodePort) + HTTPRoute -> boutique frontend
+    gateway.yaml             Gateway API Gateway (istio class, MetalLB LoadBalancer at 192.168.1.201) + HTTPRoute -> boutique frontend
   backend/           Spring Boot 3.5, Java 21 target, Maven
   frontend/          React + Vite + Recharts
   Containerfile      multi-stage: node build -> maven build (copies dist into static/) -> temurin 21 JRE
@@ -52,7 +58,7 @@ The app ships as one image: Spring Boot serves the built React bundle as static 
 2. Install the Gateway API CRDs (`standard-install.yaml`, at the version your Istio release's docs give), then run `istioctl install --set profile=minimal -y`.
 3. `kubectl apply -f platform/istio-monitors.yaml`
 4. Label `microservices-demo-dev` with `istio-injection=enabled`, run `rollout restart deployment`, and check that the pods show 2/2.
-5. `kubectl apply -f platform/gateway.yaml`, then curl the `edge-istio` NodePort with `Host: boutique.local` and expect 200.
+5. `kubectl apply -f platform/gateway.yaml`, then curl `192.168.1.201` with `Host: boutique.local` and expect 200.
 6. Point the load generator at the gateway. Patch `FRONTEND_ADDR` to `edge-istio.istio-ingress.svc.cluster.local:80` in both its init container and its main container. The load generator is **not** in the kustomize base or overlays. It lives only in `src/loadgenerator/loadgenerator.yaml`, with a `<LOAD_GENERATOR_IMAGE>` placeholder that Tilt fills in, so where to patch it depends on how it's deployed. If the load generator stays stuck in `Init` after injection, it's because its init container runs before the sidecar. Fix it with an annotation.
 7. Port-forward `svc/kube-prometheus-stack-prometheus`, then check that the queries below return data before writing any Java.
 
@@ -105,6 +111,6 @@ Tests: `MockRestServiceServer` tests for parsing Prometheus responses and handli
 - Memory: Istio, kube-prometheus-stack and Online Boutique need about 8 GB in total, spread across the **schedulable** nodes. Check the control plane's taint with `kubectl describe node <cp> | grep Taints`. If it's tainted, those workloads all land on the second VM and the Fedora node. The extra 2–3 GB for the control plane (above) is for development tooling, not cluster workloads.
 - Node names: check whether node-exporter's `instance` label is the node name or `IP:9100`. If it's the IP, join with `kube_node_info` or relabel so the panel shows node names.
 - Networking across machines: confirm that a pod on the Fedora node can reach a pod on a laptop VM.
-- The registry's host:port.
+- The registry's host:port is `192.168.1.110:5000`. It serves HTTPS, so `podman push` needs the lab CA trusted (or `--tls-verify=false` for a lab-only push). The earlier note about insecure localhost registries doesn't apply to this address.
 - How Boutique is actually deployed. The `kustomize/dev` overlay pulls `registry.digitalocean.com/microservices-demo/*:v1.0.0`, which is probably not reachable from this cluster, and those images don't include the local changes in commit 250fe82 (frontend, checkoutservice, paymentservice). To run those changes, build the images with podman, push them to the control-plane registry, and point the overlay's `images:` at them.
 - Leave `GRPC_TLS_ENABLED` unset for Boutique (commit 250fe82 added it). Istio mTLS already encrypts service-to-service traffic. App-level TLS would hide gRPC from the sidecars, so `grpc_response_status` and per-request metrics would be lost.
