@@ -1,0 +1,39 @@
+# Helm values for prometheus-community/kube-prometheus-stack, sized for a small VM cluster.
+#   helm install kps prometheus-community/kube-prometheus-stack \
+#     -n monitoring --create-namespace -f prometheus-values.yaml
+# fullnameOverride makes the Prometheus service "kube-prometheus-stack-prometheus" whatever the
+# release name, which is the URL perf-dashboard is configured with.
+fullnameOverride: kube-prometheus-stack
+
+# perf-dashboard replaces Grafana for this use case; Alertmanager isn't needed.
+grafana:
+  enabled: false
+alertmanager:
+  enabled: false
+
+# kubeadm binds the controller-manager, scheduler, etcd and kube-proxy metrics endpoints to
+# 127.0.0.1, so Prometheus can't reach them and they'd sit as "down" targets. The dashboard
+# doesn't use them, so don't create their ServiceMonitors.
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeEtcd:
+  enabled: false
+kubeProxy:
+  enabled: false
+
+prometheus:
+  prometheusSpec:
+    # Pick up PodMonitors/ServiceMonitors from any namespace, not only ones labelled for this release.
+    podMonitorSelectorNilUsesHelmValues: false
+    serviceMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    scrapeInterval: 15s
+    retention: 2d
+    resources:
+      requests:
+        cpu: 200m
+        memory: 512Mi
+      limits:
+        memory: 1536Mi

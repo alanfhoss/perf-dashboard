@@ -1,0 +1,48 @@
+# Shared edge Gateway. Istio auto-deploys a Deployment/Service named "<gateway>-istio",
+# so the gateway workload label in Prometheus is "edge-istio" (prometheus.gateway-workload).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: istio-ingress
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: edge
+  namespace: istio-ingress
+  annotations:
+    # No cloud load balancer in the VM cluster; expose the gateway on a NodePort instead.
+    networking.istio.io/service-type: NodePort
+spec:
+  gatewayClassName: istio
+  listeners:
+    - name: http
+      port: 80
+      protocol: HTTP
+      allowedRoutes:
+        namespaces:
+          from: All
+---
+# Online Boutique storefront (dev overlay namespace).
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: boutique
+  namespace: microservices-demo-dev
+spec:
+  parentRefs:
+    - name: edge
+      namespace: istio-ingress
+  hostnames:
+    - boutique.local
+    # In-cluster name of the gateway Service. The loadgenerator is pointed here, rather than
+    # straight at frontend:80, so its traffic passes through the gateway and shows on the Gateway panel.
+    - edge-istio.istio-ingress.svc.cluster.local
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: frontend
+          port: 80
