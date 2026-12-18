@@ -22,6 +22,17 @@ spec:
       allowedRoutes:
         namespaces:
           from: All
+    - name: https
+      port: 443
+      protocol: HTTPS
+      hostname: boutique.local
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: boutique-tls   # issued by platform/boutique-certificate.yaml
+      allowedRoutes:
+        namespaces:
+          from: All
 ---
 # Online Boutique storefront (dev overlay namespace).
 apiVersion: gateway.networking.k8s.io/v1

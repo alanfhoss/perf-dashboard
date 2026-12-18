@@ -1,0 +1,13 @@
+# TLS certificate for the Istio gateway's HTTPS listener (boutique.local), issued by the lab CA.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: boutique-tls
+  namespace: istio-ingress
+spec:
+  secretName: boutique-tls
+  dnsNames:
+    - boutique.local
+  issuerRef:
+    kind: ClusterIssuer
+    name: lab-ca
