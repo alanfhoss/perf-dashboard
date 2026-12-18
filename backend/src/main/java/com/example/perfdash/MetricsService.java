@@ -13,6 +13,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 /**
@@ -22,6 +24,7 @@ import org.springframework.stereotype.Service;
 @Service
 public class MetricsService {
 
+    private static final Logger log = LoggerFactory.getLogger(MetricsService.class);
     private static final Pattern NAME = Pattern.compile("^[a-z0-9-]+$");
     private static final Pattern WINDOW = Pattern.compile("^[0-9]+[smh]$");
 
@@ -149,7 +152,12 @@ public class MetricsService {
             String instance = t.labels().getOrDefault("instance", "");
             String ip = instance.contains(":") ? instance.substring(0, instance.lastIndexOf(':')) : instance;
             Map<String, String> labels = new HashMap<>(t.labels());
-            labels.put("node", ipToNode.getOrDefault(ip, instance));
+            String node = ipToNode.get(ip);
+            if (node == null) {
+                log.warn("no kube_node_info entry for {}; showing raw instance label", ip);
+                node = instance;
+            }
+            labels.put("node", node);
             out.add(new Timeseries(labels, t.points()));
         }
         return out;
