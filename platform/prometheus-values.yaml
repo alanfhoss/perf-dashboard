@@ -22,6 +22,9 @@ kubeEtcd:
   enabled: false
 kubeProxy:
   enabled: false
+kube-state-metrics:
+  metricLabelsAllowlist:
+    - namespaces=[*]
 
 prometheus:
   prometheusSpec:
